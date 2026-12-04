@@ -1,0 +1,475 @@
+﻿SI4732 RADIO V6.0 Mod UI Wifi (v112)  -  INSTALL, SETTINGS CHANGES AND SHORTCUT GUIDE
+(English)
+========================================================================================
+Contents:
+  0. What is set where (wizard or code)  <-- NEW in v111
+  1. Install with Arduino IDE
+  2. Changing settings in the code (with line numbers)
+       2.1 LCD driver
+       2.2 XTAL / SI5351
+       2.3 Rotation of the first boot picture (when the screen turns on)
+       2.4 Main screen rotation
+       2.5 Audio mute pin (HIGH / LOW)
+  3. Shortcut menu guide (touch shortcuts on the screen)
+  4. Line number index (summary)
+
+Important notes:
+ - Line numbers below match the v108 files. If you already edited a file the numbers shift:
+   search for the TEXT of the line (Ctrl+F in Arduino IDE), not only the number.
+ - This guide was written from reading the code. The sketch was not compiled / tested on a device by
+   the author of the guide. If your hardware differs, follow the compiler messages and the serial
+   monitor (115200 baud).
+ - Version history is not included here: see README_CHANGES.txt and NOTES_EN.txt.
+
+
+========================================================================================
+0. WHAT IS SET WHERE (v112)  -  NO NEED TO EDIT THE CODE, EXCEPT THE LCD DRIVER
+========================================================================================
+ Almost everything that depends on your hardware is chosen ON THE SCREEN, in the first-run
+ SETUP WIZARD (8 steps, see 1.3). It starts by itself after Erase All Flash or after
+ SETUP > DEFAULT > Reset to factory. The answers are kept in NVS (a new Upload does not lose them).
+
+   Item                                   Where                              How
+   ------------------------------------   --------------------------------   -----------------------------
+   Oscillator XTAL / SI5351               wizard step 1/8                    AUTOMATIC: the I2C bus is probed
+                                                                             (address 0x60) and the answer is
+                                                                             pre-selected. You can change it
+                                                                             MANUALLY.
+   Boot picture rotation (1 or 3)         wizard step 2/8                    MANUAL (turn the knob, preview)
+   Main screen rotation (4 positions)     wizard step 5/8, later also        MANUAL (landscape / portrait,
+                                          SETUP > DISPLAY > Screen position  Normal / Flip 180)
+   Main rotary + volume rotary            wizard steps 3/8 and 4/8           MANUAL (turn the knob)
+   Display colours (inversion)            wizard step 6/8                    MANUAL (normal / inverted)
+   Touch calibration                      wizard step 7/8, later also        MANUAL (touch the circles)
+                                          SETUP > CALIB
+   Mute pin polarity                      wizard step 8/8                    AUTOMATIC (by ear) or MANUAL
+
+   STILL IN THE CODE (edit the file, then Upload):
+    - LCD driver ILI9341 <-> ST7789 : Setup1_Display.h (see 2.1). This is the ONLY choice that the
+      wizard cannot make, because the display must work before anything can be shown on it.
+    - Rarely needed: display pins / SPI speed, SI5351 module crystal and load, mute pin NUMBER.
+
+ To change a wizard item later: SETUP > DEFAULT > Reset to factory (the wizard runs again; the other
+ settings are erased too). Screen position and touch calibration also have their own SETUP pages.
+ In the .ino the lines IhaveSI5351 / IhaveCrystal, BOOT_SCREEN_ROT, SCREEN_V and SCREEN_H are now only
+ DEFAULT values (used before the wizard has been answered). Sections 2.2 - 2.4 still describe them.
+ SETUP > SI5351 (v111): when no SI5351 is used or found, the top-right corner shows a red
+ "not found" instead of 32768.00 Hz.
+ Line numbers in this guide come from v108/v110. v111 shifts a few lines (about +3 at the top of the
+ .ino, +1 near the boot code, +8 in the SETUP drawing code): search the TEXT, not only the number.
+
+
+========================================================================================
+1. INSTALL WITH ARDUINO IDE
+========================================================================================
+
+1.1 Preparation (once)
+----------------------
+ 1) Install Arduino IDE (version 2.x recommended).
+ 2) Add ESP32 support: Tools > Board > Boards Manager > search "esp32" >
+    install "esp32 by Espressif Systems" version 3.x (the code is written for core 3.3.x;
+    core 2.x does NOT work because it uses esp_adc/adc_oneshot and ledcAttach).
+ 3) Install the libraries with Sketch > Include Library > Manage Libraries:
+      - TFT_eSPI  (Bodmer)                    display + XPT2046 touch
+      - SI4735    (PU2CLR, Ricardo Caratti)   SI4732 driver
+      - RTClib    (Adafruit)                  DS1307 clock (Adafruit BusIO is installed with it)
+    Already inside the sketch folder (do not install): Rotary, arduinoFFT, si5351wire,
+    SSB patch, fonts, logo, Setup1_Display.h, User_Setup_Select.h.
+    The ESP32-A2DP library is NOT needed.
+ 4) Copy the WHOLE folder SI4732_RADIO_V6.0_Mod_UI_Wifi into your Arduino sketch folder
+    (the folder name must equal the .ino file name). Open the .ino file.
+ 5) Choose your display in Setup1_Display.h (see 2.1), then go on with 1.2.
+
+1.2 Board settings - ORDER MATTERS (partition first, then format)
+-----------------------------------------------------------------
+ Arduino IDE Tools menu:
+ 1) Board              : "ESP32 Dev Module"
+ 2) Partition Scheme   : "Huge APP (3MB No OTA/1MB SPIFFS)"          <-- choose the PARTITION first
+ 3) Erase All Flash Before Sketch Upload : "Enabled"                  <-- then FORMAT ALL
+ 4) Port               : the COM / ttyUSB port of your ESP32
+ 5) Click Upload (arrow).
+
+ Why Huge APP: this firmware is big (Wi-Fi, web remote, graphics). Other schemes (e.g. "No OTA
+ 2MB APP / 2MB SPIFFS") usually do not fit: "Sketch too big". The remaining 1 MB is LittleFS
+ for the EiBi database.
+ Note: the sketch folder contains partitions.csv (Huge APP + a 4 KB "eeprom" partition, 4 MB flash).
+ Arduino IDE 2.x uses it instead of the Partition Scheme menu. Still select Huge APP in the menu.
+ Without partitions.csv (file removed) the radio still works; the last state is kept in NVS.
+
+ Erase All Flash deletes ALL data: Wi-Fi, colours, memory stations, touch calibration,
+ the EiBi database and the wizard results. That is exactly what you want for a first install.
+
+1.3 After the upload is finished
+--------------------------------
+ 1) IMMEDIATELY set Tools > Erase All Flash Before Sketch Upload back to "Disabled".
+    If it stays Enabled, EVERY next upload erases all your settings.
+ 2) Open the Serial Monitor (115200 baud). At boot you will see, among others:
+      "I2C check  SI47xx:0x..  SI5351:OK  DS1307:OK"
+ 3) After an erase the radio runs the FIRST-RUN WIZARD (8 steps):
+      1/8 oscillator SI5351 / XTAL (auto-detected)        5/8 screen position (4 positions)
+      2/8 boot picture rotation (1 or 3, with preview)    6/8 display colours (inversion)
+      3/8 main rotary direction                           7/8 touch calibration (landscape + portrait)
+      4/8 volume rotary fitted or not                     8/8 mute pin test (see 2.5; runs after a restart)
+ 4) If the touch is off: SETUP > CALIB > Touch calibrate.
+
+1.4 Common problems
+-------------------
+ - "Sketch too big"                         : Partition Scheme is not Huge APP.
+ - EiBi: "LittleFS partition is damaged"    : do Erase All Flash once (1.2 step 3).
+ - Red and blue swapped / colours inverted  : see 2.1.
+ - Screen upside down / touch mirrored      : see 2.3 and 2.4.
+
+
+========================================================================================
+2. CHANGING SETTINGS IN THE CODE
+========================================================================================
+
+----------------------------------------------------------------------------------------
+2.1 HOW TO CHANGE THE LCD DRIVER (ILI9341 <-> ST7789)
+----------------------------------------------------------------------------------------
+ NOTE v111: this is the ONLY setting that is still chosen in the code. The wizard cannot select the
+ LCD driver (ST7789 or ILI9341) because the display has to work first. Everything else of this chapter
+ (oscillator 2.2, boot picture rotation 2.3, main screen rotation 2.4) is set on the screen, see 0.
+ File: Setup1_Display.h  (read by User_Setup_Select.h line 21)
+
+ a) Choose the display: remove // in front of ONE line only, keep // on the other one.
+    Default (ST7789):
+    Setup1_Display.h
+      9: //#define USE_ILI9341        // ILI9341  2.8 inch 240x320
+     10: #define USE_ST7789           // ST7789   2.8 inch 240x320      <-- ST7789 active (default)
+    For an ILI9341 change it to:
+    Setup1_Display.h
+      9: #define USE_ILI9341          // ILI9341  2.8 inch 240x320      <-- ILI9341 active
+     10: //#define USE_ST7789         // ST7789   2.8 inch 240x320
+    Both active, or none active = the compiler stops with a #error message
+    (lines 15 and 25). Save, then Upload again.
+
+ b) The block below follows your choice automatically:
+    Setup1_Display.h (do not edit unless told below)
+     14: #if defined(USE_ILI9341) && defined(USE_ST7789)
+     15:   #error "Enable only ONE display in Setup1_Display.h ..."
+     16: #elif defined(USE_ILI9341)
+     17:   #define ILI9341_DRIVER
+     18: #elif defined(USE_ST7789)
+     19:   #define ST7789_DRIVER
+     20:   #define TFT_RGB_ORDER TFT_BGR      // red and blue swapped? change to TFT_RGB
+     21:   #define TFT_WIDTH  240
+     22:   #define TFT_HEIGHT 320
+     23:   #define TFT_INVERSION_OFF          // colours inverted? change to TFT_INVERSION_ON
+     25:   #error "Enable one display in Setup1_Display.h ..."
+     26: #endif
+    - Red and blue swapped (ST7789)   : line 20, change TFT_BGR to TFT_RGB.
+    - Colours inverted (white is black): line 23, change TFT_INVERSION_OFF to TFT_INVERSION_ON.
+    - IMPORTANT: after the wizard (step 6/8) the colour inversion choice is stored in NVS and
+      OVERRIDES line 23 (SI4732_RADIO_V6.0_Mod_UI_Wifi.ino line 3415:
+      if (wizDone) tft.invertDisplay(colorInv)). To change it: run the wizard again
+      (SETUP > DEFAULT > Reset to factory) or Erase All Flash.
+    - ILI9341 uses the standard settings (no lines 20-23).
+
+ c) Display pins (ESP32) and SPI speed:
+    Setup1_Display.h
+     30: #define TFT_MISO 19
+     31: #define TFT_MOSI 23
+     32: #define TFT_SCLK 18
+     33: #define TFT_CS   15
+     34: #define TFT_DC    2
+     35: #define TFT_RST   4
+     36: //#define TFT_BL   32              // back-light pin, only if used
+     37: #define TOUCH_CS  5
+     52: #define SPI_FREQUENCY        40000000
+    Change them only if your wiring differs. If the picture is noisy / has random lines, lower
+    SPI_FREQUENCY (line 52), e.g. 27000000.
+ d) Other display drivers (ILI9488, ST7796, ...) are NOT prepared in this file; the sketch is built
+    for 240x320 displays. Adding one means writing a new USE_xxx block in lines 9-26 (untested).
+
+
+----------------------------------------------------------------------------------------
+2.2 HOW TO CHANGE THE XTAL / SI5351
+----------------------------------------------------------------------------------------
+ NOTE v111: you do NOT need to edit these lines any more. Wizard step 1/8 chooses SI5351 or XTAL:
+ the I2C bus is probed (0x60) and the result is pre-selected (AUTOMATIC); you can change it MANUALLY.
+ The choice is kept in NVS and overrides the defines below. The defines are only the DEFAULT used
+ before the wizard has been answered. To choose again: SETUP > DEFAULT > Reset to factory.
+ - No SI5351 used / found: SETUP > SI5351 shows a red "not found" at the top right (it used to show
+   32768.00 Hz) and the page does not open (error beep).
+ - XTAL start-up: v111 removes one power-up at boot, so the radio starts faster with the own crystal.
+ The code lines below remain valid for the default value, the module crystal and the crystal load.
+ There are two ways to give the 32.768 kHz clock to the SI4732:
+   IhaveSI5351  = an SI5351 module gives the 32.768 kHz clock to the SI4732 (and is the SSB BFO)
+   IhaveCrystal = the SI4732 uses its own 32.768 kHz crystal, no SI5351
+ Enable ONE only. Never both.
+
+ a) Default (SI5351):
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    145: // ==================Oscillator=====================
+    149: //#define IhaveCrystal
+    150: #define IhaveSI5351                  <-- SI5351 active (default)
+    151: #define BFO_XTAL_STYLE               <-- leave as it is
+ b) Switch to the crystal: remove // on line 149 and put // on line 150:
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    149: #define IhaveCrystal                 <-- crystal active
+    150: //#define IhaveSI5351
+    151: #define BFO_XTAL_STYLE               <-- leave as it is
+    Keep BFO_XTAL_STYLE (line 151) active: fine BFO +/-999 Hz and BFO memory per band work like
+    the crystal version. The SETUP > SI5351 page is useless in crystal mode.
+    Hardware: fit a 32.768 kHz crystal on the SI4732 and remove the clock link from the SI5351.
+    In SI5351 mode the SI5351 clock goes to the RCLK pin of the SI4732 and the SI5351 shares the
+    I2C bus with the SI4732 (SDA 21, SCL 22).
+ c) Other lines that follow automatically (do not edit):
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino   (all of these follow the two #defines above automatically)
+    256: #include <si5351wire.h>                                 (inside #ifdef IhaveSI5351, lines 255-257)
+   3057: Si5351wire si5351wire;                                 (inside #ifdef IhaveSI5351, lines 3056-3058)
+   3428: #ifdef IhaveSI5351                                      (start of the SI5351 start-up block, up to line 3441)
+   3431:   si5351OK = si5351wire.init(SI5351wire_CRYSTAL_LOAD_8PF, CLK_Xtal, 0);
+   3438:   si5351wire.set_correction(0UL, SI5351wire_PLL_INPUT_XO);
+   3440:   si5351wire.set_freq(FreqSI5351, CLK_Xtal);            (32.768 kHz clock for the SI4732)
+   3732: #if defined(IhaveCrystal) && !defined(IhaveSI5351)      (crystal start-up of the SI4732, lines 3732-3736)
+   3739: #ifdef IhaveSI5351                                      (SI5351 start-up of the SI4732, lines 3739-3749)
+   3746:   si4735.setup(RESET_PIN, -1, POWER_UP_FM, SI473X_ANALOG_AUDIO, XOSCEN_RCLK);   (FM start)
+   3747:   si4735.setup(RESET_PIN, -1, POWER_UP_AM, SI473X_ANALOG_AUDIO, XOSCEN_RCLK);   (AM start)
+ d) If your SI5351 module uses another crystal or another load capacitance:
+    si5351wire.h
+     41: #define SI5351wire_XTAL_FREQ                25000000     <-- crystal frequency of the SI5351 MODULE (25 MHz)
+    182: #define SI5351wire_CRYSTAL_LOAD_0PF         (0<<6)
+    183: #define SI5351wire_CRYSTAL_LOAD_6PF         (1<<6)
+    184: #define SI5351wire_CRYSTAL_LOAD_8PF         (2<<6)       <-- used now (line 3431 of the .ino)
+    185: #define SI5351wire_CRYSTAL_LOAD_10PF        (3<<6)
+    - Module crystal is not 25 MHz (e.g. 27 MHz): change the number in si5351wire.h line 41.
+    - Crystal load: change SI5351wire_CRYSTAL_LOAD_8PF on line 3431 to _6PF or _10PF.
+    - After changing the SI5351, calibrate: SETUP > SI5351 (frequency calibration, drive, spur shift).
+ e) Upload again. The serial monitor must print "SI5351:OK" when the SI5351 is found (address 0x60).
+    If "SI5351 not found": check the SDA / SCL wires and address 0x60.
+
+
+----------------------------------------------------------------------------------------
+2.3 HOW TO CHANGE THE ROTATION OF THE FIRST BOOT PICTURE (WHEN THE SCREEN TURNS ON)
+----------------------------------------------------------------------------------------
+ NOTE v111: no code edit needed. Wizard step 2/8 (BOOT SCREEN) offers rotation 1 or 3: turn the knob
+ and a preview is drawn. The choice is kept in NVS. BOOT_SCREEN_ROT below is only the DEFAULT.
+ "Boot picture" = the welcome screen: logo, text "SI4732 RADIO V6.0", I2C check and the 0-100% bar.
+ Since v109 it has its OWN setting, SEPARATE from the main screen rotation (2.4):
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    141: // BOOT SCREEN ROTATION (boot screen only, the main screen is set in SETUP > DISPLAY > Screen position) ...
+    142: #define BOOT_SCREEN_ROT  3          <-- THE BOOT SCREEN ROTATION (use 1 or 3)
+ Boot picture upside down? Change the number on line 142: 3 -> 1 (or 1 -> 3). Upload again, then
+ switch the radio off and on to see the result.
+ Rules:
+  - Use only 1 or 3 (landscape, 180 degrees apart). The boot picture is designed for landscape
+    320x240 (positions of bar, logo and robot are in lines 3207-3212, 3472-3501); 0 / 2 (portrait)
+    would cut the picture.
+  - Do NOT change SCREEN_H (line 138) for this: that turns the main screen too.
+  - The main screen is not affected. SETUP > DISPLAY > Screen position does not change the boot
+    picture either.
+  - No new touch calibration is needed: a touch on the boot screen is only used as "a touch
+    happened" (lines 3691-3698: touch during boot = rotate the main screen portrait <-> landscape).
+ Lines that use it (do not edit):
+    3423:   tft.setRotation(BOOT_SCREEN_ROT);       (first drawing of the boot picture, after tft.init() / wizLoad())
+    3277-3301 bootStep(): the 40-100% steps run AFTER screenRotate() (line 3699), so bootStep() draws in
+              BOOT_SCREEN_ROT and then puts the previous rotation back. Without this, the bar and the
+              texts after 40% appear mirrored at the top of the screen (this happened when line 3423
+              was simply replaced by a fixed number in sketches before v109).
+
+
+----------------------------------------------------------------------------------------
+2.4 HOW TO CHANGE THE MAIN SCREEN ROTATION
+----------------------------------------------------------------------------------------
+ NOTE v111: no code edit needed. Choose the position on the screen: wizard step 5/8 or later
+ SETUP > DISPLAY > Screen position (WAY 2 below). SCREEN_V / SCREEN_H are only the DEFAULT values.
+ tft.setRotation values: 0 = portrait, 1 = landscape,
+ 2 = portrait upside down (180), 3 = landscape upside down (180).
+
+ WAY 1 - in the code:
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    130: // SCREEN ROTATION (tft.setRotation): 0 = portrait, 1 = landscape, 2 = portrait upside down, 3 = landscape upside down.
+    137: #define SCREEN_V      0          <-- main screen, PORTRAIT   (use 0 or 2)
+    138: #define SCREEN_H      3          <-- main screen, LANDSCAPE  (use 1 or 3)
+    139: uint16_t calDataV[5] = { 258, 3566, 413, 3512, 2 };   (default touch data, portrait)
+    140: uint16_t calDataH[5] = { 387, 3530, 246, 3555, 7 };   (default touch data, landscape)
+    Example: landscape display turned 180 degrees -> line 138: SCREEN_H from 3 to 1.
+             portrait display turned 180 degrees  -> line 137: SCREEN_V from 0 to 2.
+    Do not swap portrait and landscape: SCREEN_V only 0 or 2, SCREEN_H only 1 or 3.
+    Lines that use these values (do not edit):
+    4469: int screenRot(bool v) {
+    4470:   return (v ? SCREEN_V : SCREEN_H) ^ (screenFlip ? 2 : 0);   (SCREEN_x, then +180 degrees if "Flip" is saved)
+   20029: void screenRotate() {
+   20030:   tft.setRotation(screenRot(screenV));
+   20031:   tft.setTouch(screenV ? calDataV : calDataH);
+    After changing the rotation the touch is mirrored. Calibrate again:
+    SETUP > CALIB > Touch calibrate (touch the circles in the corners; a beep after 8 samples; the
+    result is saved automatically, separately for portrait and landscape).
+    Note: if "Flip" is already saved ON through way 2, the final result = the SCREEN_x value
+    turned 180 degrees once more. Set Flip to Normal to match the number in the code.
+
+ WAY 2 - without editing the code (recommended for a 180-degree turn):
+    SETUP > DISPLAY > "Screen position" > choose LANDSCAPE (Normal / Flip 180) or
+    PORTRAIT (Normal / Flip 180) > OK > SAVE CHANGES. The screen turns only after SAVE CHANGES.
+    If the FLIP changed, the landscape and portrait touch calibration is repeated automatically.
+    The first-run wizard (step 5/8) offers the same 4 positions.
+
+
+----------------------------------------------------------------------------------------
+2.5 HOW TO CHANGE THE AUDIO MUTE PIN (HIGH / LOW)
+----------------------------------------------------------------------------------------
+ Two things can be changed: the PIN NUMBER and the POLARITY (which level, HIGH or LOW, mutes).
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    118: #define AUDIO_MUTE       27          <-- the GPIO pin of the mute output
+    122: #define AUDIO_MUTE_ACTIVE_HIGH  1    <-- 1 = pin HIGH mutes   |   0 = pin LOW mutes
+ a) Change the pin number : change 27 on line 118. All other places use the name AUDIO_MUTE.
+                            Use a GPIO that can be an output (NOT 34, 35, 36, 39 = input only)
+                            and is not used by another function (see the pin table at the top of the .ino).
+ b) Change the polarity   :
+      1 = HIGH mutes (original circuit: two BC547 on the L / R outputs of the SI4732;
+          base HIGH = transistor on = audio shorted to ground).
+      0 = LOW mutes (amplifier module with an active-LOW MUTE / SHUTDOWN pin; pin HIGH = amplifier works).
+    Example for LOW = mute:
+    122: #define AUDIO_MUTE_ACTIVE_HIGH  0    <-- LOW mutes (e.g. amplifier module with an active-LOW MUTE / SHUTDOWN pin)
+    Symptom of a wrong polarity: the radio is silent after start-up, or the MUTE button works backwards.
+ c) Related lines (do not edit, for understanding only):
+    119-121  comment of the two polarities (original board: 2 x BC547, base HIGH = audio shorted = muted)
+    517-518  bool audioMuteOn / audioMuteOff   start values taken from AUDIO_MUTE_ACTIVE_HIGH
+    574      bool wizMuteHigh                  same, for the mute pin test
+   3385-3386 pinMode(AUDIO_MUTE, OUTPUT) + digitalWrite(...)   muted from the very first moment of start-up
+   3416-3420 if (wizMuteDone) {...}            the result of the mute pin test OVERRIDES line 122
+   3592      si4735.setAudioMuteMcuPin(AUDIO_MUTE);            the SI4735 library drives the same pin
+   4479-4483 wizLoad(): reads NVS "wiz" / "mhi" + "mdn"       (saved result of the mute pin test)
+   5040      void wizMuteTest()                                 STEP 8/8 MUTE PIN TEST (automatic, then MANUAL)
+   5082      digitalWrite(AUDIO_MUTE, audioMuteOn ? HIGH : LOW);
+ d) IMPORTANT - the result of the "MUTE PIN TEST" OVERRIDES line 122.
+    In wizard step 8/8 the radio tests by ear (silent / sound) and stores the right polarity in
+    NVS ("wiz" / "mhi" and "mdn"). After that, lines 3416-3420 use the stored result, NOT the
+    number on line 122. So after changing line 118 / 122:
+      - run the test again: SETUP > DEFAULT > Reset to factory (erases all data), or
+        Erase All Flash at Upload (1.2), then follow the wizard to step 8/8.
+      - In 8/8 choose the automatic test, or MANUAL: "HIGH = MUTE" / "LOW = MUTE" /
+        "TEST MUTE / UNMUTE" / "DONE", and listen to the result.
+    The serial monitor prints: "Mute pin: HIGH mutes" or "Mute pin: LOW mutes".
+ e) The pin number (line 118) is not stored in NVS, so it takes effect right after Upload.
+
+
+========================================================================================
+3. SHORTCUT MENU GUIDE (TOUCH SHORTCUTS ON THE SCREEN)
+========================================================================================
+ They work on the main screen (first and third layer) when no menu / pop-up is open and the
+ screen saver is not active. Pop-ups normally close with: the X button, a touch outside the
+ panel, pressing or turning the rotary, or doing nothing for a few seconds (15 - 30 s).
+
+3.1 S-meter / spectrum area (below the frequency)
+-------------------------------------------------
+ - Tap the LEFT HALF  : next view, in this order:
+                        S-meter -> FFT + Waterfall -> Audio spectrum -> CW/RTTY Decoder -> ...
+                        (the Decoder appears only in LSB / USB / CW mode.)
+ - Tap the RIGHT HALF : pop-up of the view that is showing:
+                        S-meter = choose the style (5 styles)
+                        FFT + Waterfall = choose the style (6 styles) + colour palette
+                        Audio spectrum  = choose the style (5 styles) + colour palette
+                        Decoder         = CW / RTTY mode, tone lock, baud, shift, clear text
+ - The radio always starts with the S-meter.   (Code: ViewTouch, line 2147)
+
+3.2 Clock box
+-------------
+ - Tap once                  : clock only <-> clock + date.
+ - Double tap (< 0.8 s)      : SLEEP TIMER pop-up (15 / 30 / 45 / 60 / 90 minutes or OFF).
+ - Hold 0.7 seconds          : set the clock by NTP (needs Wi-Fi).   (Code: ClockTouch, line 6932)
+
+3.3 Signal icon
+---------------
+ Opens the SIGNAL pop-up with 3 rows:
+ - Radio  : signal strength (RSSI / SNR).
+ - Wi-Fi  : touch = Wi-Fi screen (on / off, choose network, sync clock). Same shortcut as
+            SETUP > ONLINE. When connected, the signal icon changes into a Wi-Fi icon.
+ - Remote : touch = web Remote screen (status + Turn ON / OFF). The address shows when connected.
+ Close: X / touch outside / 20 s idle.   (Code: SignalTouch 6966, signalPopup 12446)
+
+3.4 Battery icon
+----------------
+ - Tap once             : show voltage (V) <-> percent (%).
+ - Hold 0.8 seconds     : quick VBAT offset calibration screen. Match the number with a multimeter
+                          using the buttons -10 -1 +1 +10 (hold = repeat) or the rotary (1 mV per click).
+ (Code: BatTouch, line 6760)
+
+3.5 Level box (left of the clock) and volume panel
+--------------------------------------------------
+ - Tap the level box    : VOLUME <-> BRIGHT (brightness). SQLCH and sMUTE are set only with their
+                          own buttons in the third layer.   (Code: LevelTouch, line 7099)
+ - VOL panel open       : tap the left side = less, right side = more; HOLD = repeat (line 7443).
+
+3.6 AGC button
+--------------
+ - Tap                  : AGC on / off.
+ - Hold 0.5 seconds     : AUDIO / AGC pop-up, 4 rows: AVC max gain (AM / SSB), AGC attack,
+                          AGC release, FM stereo blend. Tap the LEFT half of a row = previous value,
+                          RIGHT half = next. Applied, audible and saved at once (no SAVE CHANGES).
+                          Same as SETUP > AUDIO.
+ (Code: line 7573, audioPopup 12295)
+
+3.7 The STEP button turns into "SSB"
+------------------------------------
+ In LSB / USB / CW mode with BFO OFF the STEP button reads "SSB". Tap = SSB / CW pop-up:
+ SSB AFC, SSB AVC, AVC level, Sideband cutoff (Auto / On / Off). Tap left/right half of a row =
+ previous/next; applied and saved at once. With BFO ON the button is "STEP" again and sets the BFO
+ step. In AM / FM the STEP button opens the normal step list.
+ (Code: line 7646, ssbPopup 12372. Same as SETUP > SSB.)
+
+3.8 iNet button (3 x 3 pop-up)
+------------------------------
+ Wi-Fi | EiBi | Weather | Propag. | FT modes | Clock | DX spots | Satellite | Backup
+ - Wi-Fi     : Wi-Fi screen.
+ - EiBi      : choose EiBi (broadcast schedule) / Band Activity / Beacon.
+ - Weather   : choose Forecast / Sun & Greyline (works offline) / Location.
+ - Propag.   : live WSPR map or HF band conditions.
+ - FT modes  : choose FT8 / FT4 / FT2.
+ - Clock     : world clock (UTC, local, 6 cities; touch = change city).
+ - DX spots  : DX cluster list; tap a spot = the radio tunes to its frequency.
+ - Satellite : satellite / ISS pass forecast.
+ - Backup    : backup / restore settings through the web page (PIN and hotspot password shown here).
+ A tile that needs internet and says "no Wi-Fi": tap = you are offered to set up Wi-Fi.
+ Close: X / touch outside / 20 s idle.   (Code: line 7668, iNetPopup 18128)
+
+3.9 Other shortcuts on the main screen
+--------------------------------------
+ - RDS text (FM, RDS active) : tap the station name / RadioText line = full RDS screen (PTY, PI,
+                               TP/TA/MS, tappable AF list, RadioText history). (line 13086)
+ - Robot face (FM)           : tap = change expression (line 7478).
+ - Frequency digits, SSB/CW  : tap a digit = choose tuning step 1 kHz / 100 Hz / 10 Hz
+                               (BFO on: 10 Hz / 1 Hz).   (line 7487)
+ - BFO pad (BFO on, SSB)     : tap left = -, right = +; HOLD = repeat.   (line 7460)
+ - SETUP button (layer 1)    : opens SETUP (12 pages), line 7543. MUTE button: mute / unmute.
+ - Volume rotary (if fitted) : turn = volume; push = mute.
+
+3.10 Shortcuts at power-on (boot)
+---------------------------------
+ - HOLD the main rotary button at power-on: 1 second = DEFAULT settings; 3 seconds = ERASE ALL DATA.
+   (A short press is ignored. The help text is shown on the boot screen, lines 3494-3500.)
+ - Touch the screen during boot = rotate the main screen portrait <-> landscape (error beep as
+   confirmation) and skip the boot animation. The touch must last >= 60 ms (lines 3691-3698).
+ - Touch the screen / turn the rotary / press the rotary in the first 2.5 seconds = skip the
+   0-100% animation (line 3504, bootWait).
+
+3.11 Without a volume rotary (volRotFitted = not fitted, wizard step 4/8)
+------------------------------------------------------------------------
+ The tuning rotary takes over: press 1x = VOL panel (turn = volume, press again = close);
+ 2x = seek up; 3x = seek down; HOLD = BFO (LSB / USB / CW). While BFO is on, turning the tuning
+ rotary sets the BFO. Use the on-screen STEP and MUTE buttons. (Code: lines 8964-8967.)
+
+
+========================================================================================
+4. LINE NUMBER INDEX (SUMMARY, v108 FILES)
+========================================================================================
+ Setup1_Display.h
+     9-10   display choice (USE_ILI9341 / USE_ST7789)
+    14-26   driver block (automatic); 20 = colour order; 21-22 = size; 23 = inversion
+    30-37   display SPI pins + touch CS            52  SPI speed
+ SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+   118      AUDIO_MUTE pin            122  mute polarity      3385-3386 / 3416-3420 / 3592  mute use
+   130-142  main screen rotation (SCREEN_V, SCREEN_H, calDataV / calDataH)
+   145-152  oscillator choice (IhaveCrystal / IhaveSI5351 / BFO_XTAL_STYLE)
+  3413-3425 boot: tft.init, wizLoad, boot rotation (3423), boot touch data (3424-3425)
+  3428-3441 SI5351 start      3732-3749  SI4732 start (crystal / SI5351)
+  4469-4471 screenRot()       20029-20032 screenRotate()
+  5040      wizMuteTest()     4959  setupWizard()
+  2147 ViewTouch   6760 BatTouch   6932 ClockTouch   6966 SignalTouch   7099 LevelTouch
+  7573 AGC button  7646 STEP button   7668 iNet button   12295 audioPopup   12372 ssbPopup
+ 12446 signalPopup 12560 sleepPopup   13086 RdsTouch   18128 iNetPopup
+ si5351wire.h
+    41      SI5351wire_XTAL_FREQ (25 MHz)       182-185  crystal load choices 0 / 6 / 8 / 10 pF
+========================================================================================

@@ -1,0 +1,477 @@
+﻿SI4732 RADIO V6.0 Mod UI Wifi (v112)  -  PANDUAN INSTAL, PENGGANTIAN PENGATURAN, DAN SHORTCUT
+(Bahasa Indonesia)
+========================================================================================
+Isi:
+  0. Apa diatur di mana (wizard atau kode)  <-- BARU di v111
+  1. Instal dengan Arduino IDE
+  2. Mengganti pengaturan di kode (lengkap dengan nomor baris)
+       2.1 Driver LCD
+       2.2 XTAL / SI5351
+       2.3 Rotasi gambar boot awal (saat layar menyala)
+       2.4 Rotasi layar utama
+       2.5 Pin audio mute (HIGH / LOW)
+  3. Panduan menu shortcut (sentuhan pintas di layar)
+  4. Daftar nomor baris (ringkasan)
+
+Catatan penting:
+ - Nomor baris di bawah ini sesuai file v108. Bila Anda sudah mengedit file, nomornya bergeser:
+   cari TEKS barisnya (Ctrl+F di Arduino IDE), bukan hanya nomornya.
+ - Panduan ini disusun dari membaca kode. Sketch belum dikompilasi / dites di perangkat oleh
+   penyusun panduan. Bila perangkat keras Anda berbeda, ikuti pesan kompilasi dan serial monitor
+   (115200 baud).
+ - Bagian riwayat versi tidak dimasukkan di sini: lihat README_CHANGES.txt dan CATATAN_ID.txt.
+
+
+========================================================================================
+0. APA DIATUR DI MANA (v112)  -  TIDAK PERLU EDIT KODE, KECUALI DRIVER LCD
+========================================================================================
+ Hampir semua yang bergantung pada perangkat keras dipilih DI LAYAR, lewat WIZARD PERTAMA
+ (8 langkah, lihat 1.3). Wizard jalan sendiri setelah Erase All Flash atau setelah
+ SETUP > DEFAULT > Reset to factory. Jawabannya disimpan di NVS (Upload baru tidak menghapusnya).
+
+   Item                                   Di mana                            Cara
+   ------------------------------------   --------------------------------   -----------------------------
+   Osilator XTAL / SI5351                 wizard langkah 1/8                 OTOMATIS: bus I2C dicek
+                                                                             (alamat 0x60) dan hasilnya
+                                                                             dipilihkan dulu. Boleh diubah
+                                                                             MANUAL.
+   Rotasi gambar boot (1 atau 3)          wizard langkah 2/8                 MANUAL (putar knob, ada pratinjau)
+   Rotasi layar utama (4 posisi)          wizard langkah 5/8, nanti juga     MANUAL (landscape / portrait,
+                                          SETUP > DISPLAY > Screen position  Normal / Flip 180)
+   Rotary utama + rotary volume           wizard langkah 3/8 dan 4/8         MANUAL (putar knob)
+   Warna layar (inversi)                  wizard langkah 6/8                 MANUAL (normal / inversi)
+   Kalibrasi sentuh                       wizard langkah 7/8, nanti juga     MANUAL (sentuh lingkaran)
+                                          SETUP > CALIB
+   Polaritas pin mute                     wizard langkah 8/8                 OTOMATIS (dengan telinga) atau MANUAL
+
+   MASIH DI KODE (edit file, lalu Upload):
+    - Driver LCD ILI9341 <-> ST7789 : Setup1_Display.h (lihat 2.1). Ini SATU-SATUNYA pilihan yang
+      tidak bisa dipilih wizard, karena layar harus sudah bekerja sebelum apa pun bisa ditampilkan.
+    - Jarang perlu: pin layar / kecepatan SPI, xtal dan beban modul SI5351, NOMOR pin mute.
+
+ Mengubah item wizard di kemudian hari: SETUP > DEFAULT > Reset to factory (wizard jalan lagi; pengaturan
+ lain ikut terhapus). Posisi layar dan kalibrasi sentuh juga punya halaman SETUP sendiri.
+ Di .ino baris IhaveSI5351 / IhaveCrystal, BOOT_SCREEN_ROT, SCREEN_V dan SCREEN_H sekarang hanya
+ nilai DEFAULT (dipakai sebelum wizard dijawab). Bab 2.2 - 2.4 masih menjelaskannya.
+ SETUP > SI5351 (v111): bila SI5351 tidak dipakai atau tidak ditemukan, pojok kanan atas menampilkan
+ tulisan merah "not found" sebagai ganti 32768.00 Hz.
+ Nomor baris di panduan ini dari v108/v110. v111 menggeser beberapa baris (sekitar +3 di atas .ino,
+ +1 dekat kode boot, +8 di kode gambar SETUP): cari TEKSNYA, jangan hanya nomornya.
+
+
+========================================================================================
+1. INSTAL DENGAN ARDUINO IDE
+========================================================================================
+
+1.1 Persiapan (sekali saja)
+---------------------------
+ 1) Pasang Arduino IDE (versi 2.x disarankan).
+ 2) Tambahkan dukungan ESP32: Tools > Board > Boards Manager > cari "esp32" >
+    pasang "esp32 by Espressif Systems" versi 3.x (kode dibuat untuk core 3.3.x;
+    core 2.x TIDAK cocok karena memakai esp_adc/adc_oneshot dan ledcAttach).
+ 3) Pasang library lewat Sketch > Include Library > Manage Libraries:
+      - TFT_eSPI  (Bodmer)                    layar + sentuhan XPT2046
+      - SI4735    (PU2CLR, Ricardo Caratti)   pengendali SI4732
+      - RTClib    (Adafruit)                  jam DS1307 (Adafruit BusIO ikut terpasang)
+    Yang sudah ada di folder sketch (tidak perlu dipasang): Rotary, arduinoFFT, si5351wire,
+    patch SSB, font, logo, Setup1_Display.h, User_Setup_Select.h.
+    Library ESP32-A2DP TIDAK diperlukan.
+ 4) Salin SELURUH folder SI4732_RADIO_V6.0_Mod_UI_Wifi ke folder Arduino Anda
+    (nama folder harus sama dengan nama file .ino). Buka file .ino.
+ 5) Pilih layar Anda di Setup1_Display.h (lihat 2.1), lalu lanjut ke 1.2.
+
+1.2 Pengaturan board - URUTAN PENTING (partisi dulu, baru format)
+-----------------------------------------------------------------
+ Menu Tools di Arduino IDE:
+ 1) Board              : "ESP32 Dev Module"
+ 2) Partition Scheme   : "Huge APP (3MB No OTA/1MB SPIFFS)"          <-- pilih PARTISI dulu
+ 3) Erase All Flash Before Sketch Upload : "Enabled"                  <-- lalu FORMAT SEMUA
+ 4) Port               : port COM / ttyUSB ESP32 Anda
+ 5) Klik Upload (tanda panah).
+
+ Mengapa Huge APP: firmware ini besar (Wi-Fi, web remote, grafik). Skema lain (mis. "No OTA
+ 2MB APP / 2MB SPIFFS") umumnya tidak muat: muncul "Sketch too big". Sisa 1 MB dipakai LittleFS
+ untuk database EiBi.
+ Catatan: di folder sketch ada partitions.csv (Huge APP + partisi "eeprom" 4 KB, flash 4 MB).
+ Arduino IDE 2.x memakainya menggantikan menu Partition Scheme. Tetap pilih Huge APP di menu.
+ Tanpa partitions.csv (file dihapus) radio tetap berjalan; kondisi terakhir disimpan di NVS.
+
+ Erase All Flash menghapus SEMUA data: Wi-Fi, warna, stasiun memori, kalibrasi sentuh,
+ database EiBi, dan hasil wizard. Itu memang tujuannya untuk instal pertama.
+
+1.3 Setelah Upload selesai
+--------------------------
+ 1) SEGERA kembalikan Tools > Erase All Flash Before Sketch Upload ke "Disabled".
+    Bila tetap Enabled, SETIAP upload berikutnya menghapus semua setelan Anda.
+ 2) Buka Serial Monitor (115200 baud). Saat boot tampil antara lain:
+      "I2C check  SI47xx:0x..  SI5351:OK  DS1307:OK"
+ 3) Setelah erase, radio menjalankan WIZARD PERTAMA (8 langkah):
+      1/8 osilator SI5351 / XTAL (terdeteksi otomatis)     5/8 posisi layar (4 posisi)
+      2/8 rotasi gambar boot (1 atau 3, ada pratinjau)     6/8 warna layar (inversi)
+      3/8 arah putar rotary utama                          7/8 kalibrasi sentuh (landscape + portrait)
+      4/8 rotary volume dipasang atau tidak                8/8 tes pin mute (lihat 2.5; jalan setelah restart)
+ 4) Bila sentuhan meleset: SETUP > CALIB > Touch calibrate.
+
+1.4 Masalah umum
+----------------
+ - "Sketch too big"                        : Partition Scheme belum Huge APP.
+ - EiBi: "LittleFS partition is damaged"   : lakukan sekali Erase All Flash (1.2 langkah 3).
+ - Merah dan biru tertukar / warna terbalik: lihat 2.1.
+ - Layar tidak mau berputar / sentuhan terbalik: lihat 2.3 dan 2.4.
+
+
+========================================================================================
+2. MENGGANTI PENGATURAN DI KODE
+========================================================================================
+
+----------------------------------------------------------------------------------------
+2.1 CARA GANTI DRIVER LCD (ILI9341 <-> ST7789)
+----------------------------------------------------------------------------------------
+ CATATAN v111: ini SATU-SATUNYA pengaturan yang masih dipilih di kode. Wizard tidak bisa memilih
+ driver LCD (ST7789 atau ILI9341) karena layar harus bekerja lebih dulu. Semua yang lain dari bab ini
+ (osilator 2.2, rotasi gambar boot 2.3, rotasi layar utama 2.4) diatur di layar, lihat bab 0.
+ File: Setup1_Display.h  (dibaca oleh User_Setup_Select.h baris 21)
+
+ a) Pilih layar: hapus // di depan SATU baris saja, beri // pada baris yang lain.
+    Kondisi bawaan (ST7789):
+    Setup1_Display.h
+      9: //#define USE_ILI9341        // ILI9341  2.8 inch 240x320
+     10: #define USE_ST7789           // ST7789   2.8 inch 240x320      <-- ST7789 active (default)
+    Bila memakai ILI9341, ubah menjadi:
+    Setup1_Display.h
+      9: #define USE_ILI9341          // ILI9341  2.8 inch 240x320      <-- ILI9341 active
+     10: //#define USE_ST7789         // ST7789   2.8 inch 240x320
+    Dua-duanya aktif, atau tidak ada yang aktif = kompilasi berhenti dengan pesan #error
+    (baris 15 dan 25). Simpan, lalu Upload ulang.
+
+ b) Blok di bawahnya mengikuti pilihan Anda secara otomatis:
+    Setup1_Display.h (do not edit unless told below)
+     14: #if defined(USE_ILI9341) && defined(USE_ST7789)
+     15:   #error "Enable only ONE display in Setup1_Display.h ..."
+     16: #elif defined(USE_ILI9341)
+     17:   #define ILI9341_DRIVER
+     18: #elif defined(USE_ST7789)
+     19:   #define ST7789_DRIVER
+     20:   #define TFT_RGB_ORDER TFT_BGR      // red and blue swapped? change to TFT_RGB
+     21:   #define TFT_WIDTH  240
+     22:   #define TFT_HEIGHT 320
+     23:   #define TFT_INVERSION_OFF          // colours inverted? change to TFT_INVERSION_ON
+     25:   #error "Enable one display in Setup1_Display.h ..."
+     26: #endif
+    - Merah dan biru tertukar (ST7789)  : baris 20, ganti TFT_BGR menjadi TFT_RGB.
+    - Warna terbalik (putih tampak hitam): baris 23, ganti TFT_INVERSION_OFF menjadi
+      TFT_INVERSION_ON.
+    - PENTING: setelah wizard (langkah 6/8) selesai, pilihan inversi warna disimpan di NVS dan
+      MENGGANTIKAN baris 23 (SI4732_RADIO_V6.0_Mod_UI_Wifi.ino baris 3415:
+      if (wizDone) tft.invertDisplay(colorInv)). Untuk mengubahnya: jalankan ulang wizard
+      (SETUP > DEFAULT > Reset to factory) atau Erase All Flash.
+    - ILI9341 memakai pengaturan standar (tanpa baris 20-23).
+
+ c) Pin layar (ESP32) dan kecepatan SPI:
+    Setup1_Display.h
+     30: #define TFT_MISO 19
+     31: #define TFT_MOSI 23
+     32: #define TFT_SCLK 18
+     33: #define TFT_CS   15
+     34: #define TFT_DC    2
+     35: #define TFT_RST   4
+     36: //#define TFT_BL   32              // back-light pin, only if used
+     37: #define TOUCH_CS  5
+     52: #define SPI_FREQUENCY        40000000
+    Ubah hanya bila kabel Anda berbeda. Bila gambar berbintik / ada garis acak, turunkan
+    SPI_FREQUENCY (baris 52), mis. 27000000.
+ d) Driver layar lain (ILI9488, ST7796, dst.) TIDAK disiapkan di file ini; sketch dirancang untuk
+    layar 240x320. Menambahkannya berarti membuat blok USE_xxx baru di baris 9-26 (belum diuji).
+
+
+----------------------------------------------------------------------------------------
+2.2 CARA GANTI XTAL / SI5351
+----------------------------------------------------------------------------------------
+ CATATAN v111: baris-baris ini TIDAK perlu diedit lagi. Wizard langkah 1/8 memilih SI5351 atau XTAL:
+ bus I2C dicek (0x60) dan hasilnya dipilihkan dulu (OTOMATIS); boleh diubah MANUAL.
+ Pilihan disimpan di NVS dan menimpa define di bawah. Define hanya nilai DEFAULT yang dipakai
+ sebelum wizard dijawab. Untuk memilih ulang: SETUP > DEFAULT > Reset to factory.
+ - SI5351 tidak dipakai / tidak ditemukan: SETUP > SI5351 menampilkan tulisan merah "not found" di kanan
+   atas (dulu 32768.00 Hz) dan halamannya tidak terbuka (bunyi error).
+ - Start XTAL: v111 membuang satu kali power-up saat boot, jadi radio dengan xtal sendiri start lebih cepat.
+ Baris kode di bawah tetap berlaku untuk nilai default, xtal modul, dan beban xtal.
+ Ada dua cara memberi clock 32.768 kHz ke SI4732:
+   IhaveSI5351  = modul SI5351 memberi clock 32.768 kHz ke SI4732 (dan menjadi BFO SSB)
+   IhaveCrystal = SI4732 memakai kristal 32.768 kHz sendiri, tanpa SI5351
+ Aktifkan SATU saja. Jangan mengaktifkan keduanya.
+
+ a) Kondisi bawaan (SI5351):
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    145: // ==================Oscillator=====================
+    149: //#define IhaveCrystal
+    150: #define IhaveSI5351                  <-- SI5351 active (default)
+    151: #define BFO_XTAL_STYLE               <-- leave as it is
+ b) Pindah ke kristal: hapus // di baris 149 dan beri // di baris 150:
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    149: #define IhaveCrystal                 <-- crystal active
+    150: //#define IhaveSI5351
+    151: #define BFO_XTAL_STYLE               <-- leave as it is
+    Biarkan BFO_XTAL_STYLE (baris 151) tetap aktif: BFO halus +/-999 Hz dan memori BFO per band
+    bekerja seperti versi kristal. Halaman SETUP > SI5351 tidak berguna lagi pada mode kristal.
+    Perangkat keras: pasang kristal 32.768 kHz pada SI4732 dan lepas jalur clock dari SI5351.
+    Pada mode SI5351, clock dari SI5351 masuk ke pin RCLK SI4732 dan SI5351 satu jalur I2C
+    dengan SI4732 (SDA 21, SCL 22).
+ c) Baris lain yang ikut berubah otomatis (jangan diedit):
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino   (all of these follow the two #defines above automatically)
+    256: #include <si5351wire.h>                                 (inside #ifdef IhaveSI5351, lines 255-257)
+   3057: Si5351wire si5351wire;                                 (inside #ifdef IhaveSI5351, lines 3056-3058)
+   3428: #ifdef IhaveSI5351                                      (start of the SI5351 start-up block, up to line 3441)
+   3431:   si5351OK = si5351wire.init(SI5351wire_CRYSTAL_LOAD_8PF, CLK_Xtal, 0);
+   3438:   si5351wire.set_correction(0UL, SI5351wire_PLL_INPUT_XO);
+   3440:   si5351wire.set_freq(FreqSI5351, CLK_Xtal);            (32.768 kHz clock for the SI4732)
+   3732: #if defined(IhaveCrystal) && !defined(IhaveSI5351)      (crystal start-up of the SI4732, lines 3732-3736)
+   3739: #ifdef IhaveSI5351                                      (SI5351 start-up of the SI4732, lines 3739-3749)
+   3746:   si4735.setup(RESET_PIN, -1, POWER_UP_FM, SI473X_ANALOG_AUDIO, XOSCEN_RCLK);   (FM start)
+   3747:   si4735.setup(RESET_PIN, -1, POWER_UP_AM, SI473X_ANALOG_AUDIO, XOSCEN_RCLK);   (AM start)
+ d) Bila modul SI5351 Anda memakai kristal lain atau kapasitor beban lain:
+    si5351wire.h
+     41: #define SI5351wire_XTAL_FREQ                25000000     <-- crystal frequency of the SI5351 MODULE (25 MHz)
+    182: #define SI5351wire_CRYSTAL_LOAD_0PF         (0<<6)
+    183: #define SI5351wire_CRYSTAL_LOAD_6PF         (1<<6)
+    184: #define SI5351wire_CRYSTAL_LOAD_8PF         (2<<6)       <-- used now (line 3431 of the .ino)
+    185: #define SI5351wire_CRYSTAL_LOAD_10PF        (3<<6)
+    - Kristal modul bukan 25 MHz (mis. 27 MHz): ubah angka di si5351wire.h baris 41.
+    - Beban kristal: ganti SI5351wire_CRYSTAL_LOAD_8PF di baris 3431 menjadi _6PF atau _10PF.
+    - Setelah mengganti SI5351, kalibrasi: SETUP > SI5351 (kalibrasi frekuensi, drive, geser spur).
+ e) Upload ulang. Serial monitor harus menulis "SI5351:OK" bila SI5351 terbaca (alamat 0x60).
+    Bila "SI5351 not found": periksa kabel SDA / SCL dan alamat 0x60.
+
+
+----------------------------------------------------------------------------------------
+2.3 CARA GANTI ROTASI GAMBAR BOOT AWAL (SAAT LAYAR ON)
+----------------------------------------------------------------------------------------
+ CATATAN v111: tidak perlu edit kode. Wizard langkah 2/8 (BOOT SCREEN) menawarkan rotasi 1 atau 3: putar
+ knob dan pratinjau digambar. Pilihan disimpan di NVS. BOOT_SCREEN_ROT di bawah hanya nilai DEFAULT.
+ "Gambar boot" = layar sambutan: logo, teks "SI4732 RADIO V6.0", pemeriksaan I2C, dan bar 0-100%.
+ Sejak v109 gambar boot punya pengaturan SENDIRI, TERPISAH dari rotasi layar utama (2.4):
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    141: // BOOT SCREEN ROTATION (boot screen only, the main screen is set in SETUP > DISPLAY > Screen position) ...
+    142: #define BOOT_SCREEN_ROT  3          <-- ROTASI GAMBAR BOOT (pakai 1 atau 3)
+ Gambar boot terbalik? Ubah angka di baris 142: 3 menjadi 1 (atau 1 menjadi 3). Upload ulang, lalu
+ matikan dan nyalakan radio untuk melihat hasilnya.
+ Aturan:
+  - Hanya pakai 1 atau 3 (landscape, selisih 180 derajat). Gambar boot dirancang untuk mendatar
+    320x240 (posisi bar, logo, dan robot ada di baris 3207-3212, 3472-3501); 0 / 2 (tegak) akan
+    memotong tampilan.
+  - JANGAN mengubah SCREEN_H (baris 138) untuk ini: layar utama ikut berputar.
+  - Layar utama tidak terpengaruh. SETUP > DISPLAY > Screen position juga tidak mengubah gambar
+    boot.
+  - Tidak perlu kalibrasi sentuh ulang: sentuhan di layar boot hanya dipakai sebagai "ada
+    sentuhan" (baris 3691-3698: sentuh saat boot = putar layar utama tegak <-> mendatar).
+ Baris yang memakainya (jangan diedit):
+    3423:   tft.setRotation(BOOT_SCREEN_ROT);       (gambar pertama layar boot, sesudah tft.init() / wizLoad())
+    3277-3301 bootStep(): langkah 40-100% berjalan SESUDAH screenRotate() (baris 3699), jadi bootStep()
+              menggambar dengan BOOT_SCREEN_ROT lalu mengembalikan rotasi sebelumnya. Tanpa ini, bar dan
+              teks sesudah 40% muncul terbalik di bagian atas layar (itu terjadi bila baris 3423 hanya
+              diganti angka tetap pada sketch sebelum v109).
+
+
+----------------------------------------------------------------------------------------
+2.4 CARA GANTI ROTASI LAYAR UTAMA
+----------------------------------------------------------------------------------------
+ CATATAN v111: tidak perlu edit kode. Pilih posisi di layar: wizard langkah 5/8 atau nanti lewat
+ SETUP > DISPLAY > Screen position (CARA 2 di bawah). SCREEN_V / SCREEN_H hanya nilai DEFAULT.
+ Nilai tft.setRotation: 0 = tegak (portrait), 1 = mendatar (landscape),
+ 2 = tegak terbalik 180, 3 = mendatar terbalik 180.
+
+ CARA 1 - lewat kode:
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    130: // SCREEN ROTATION (tft.setRotation): 0 = portrait, 1 = landscape, 2 = portrait upside down, 3 = landscape upside down.
+    137: #define SCREEN_V      0          <-- main screen, PORTRAIT   (use 0 or 2)
+    138: #define SCREEN_H      3          <-- main screen, LANDSCAPE  (use 1 or 3)
+    139: uint16_t calDataV[5] = { 258, 3566, 413, 3512, 2 };   (default touch data, portrait)
+    140: uint16_t calDataH[5] = { 387, 3530, 246, 3555, 7 };   (default touch data, landscape)
+    Contoh: tampilan mendatar diputar 180 derajat -> baris 138: SCREEN_H dari 3 menjadi 1.
+            tampilan tegak diputar 180 derajat    -> baris 137: SCREEN_V dari 0 menjadi 2.
+    Jangan menukar tegak dan mendatar: SCREEN_V hanya 0 atau 2, SCREEN_H hanya 1 atau 3.
+    Baris yang memakai nilai ini (jangan diedit):
+    4469: int screenRot(bool v) {
+    4470:   return (v ? SCREEN_V : SCREEN_H) ^ (screenFlip ? 2 : 0);   (SCREEN_x, then +180 degrees if "Flip" is saved)
+   20029: void screenRotate() {
+   20030:   tft.setRotation(screenRot(screenV));
+   20031:   tft.setTouch(screenV ? calDataV : calDataH);
+    Setelah mengganti rotasi, sentuhan akan terbalik. Kalibrasi ulang:
+    SETUP > CALIB > Touch calibrate (sentuh lingkaran di sudut; beep sesudah 8 sampel; hasil
+    disimpan otomatis, terpisah untuk tegak dan mendatar).
+    Catatan: bila "Flip" sudah tersimpan AKTIF lewat cara 2, hasil akhirnya = nilai SCREEN_x
+    digeser 180 derajat lagi. Atur Flip ke Normal agar sesuai angka di kode.
+
+ CARA 2 - tanpa mengedit kode (disarankan untuk balik 180 derajat):
+    SETUP > DISPLAY > "Screen position" > pilih LANDSCAPE (Normal / Flip 180) atau
+    PORTRAIT (Normal / Flip 180) > OK > SAVE CHANGES. Layar baru berputar setelah SAVE CHANGES.
+    Bila yang berubah adalah FLIP, kalibrasi sentuh landscape dan portrait diulang otomatis.
+    Wizard pertama (langkah 5/8) juga memilih 4 posisi yang sama.
+
+
+----------------------------------------------------------------------------------------
+2.5 CARA GANTI PIN AUDIO MUTE (HIGH / LOW)
+----------------------------------------------------------------------------------------
+ Dua hal yang bisa diganti: NOMOR PIN dan POLARITAS (pin HIGH atau LOW yang membuat senyap).
+    SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+    118: #define AUDIO_MUTE       27          <-- the GPIO pin of the mute output
+    122: #define AUDIO_MUTE_ACTIVE_HIGH  1    <-- 1 = pin HIGH mutes   |   0 = pin LOW mutes
+ a) Ganti nomor pin  : ubah 27 di baris 118. Semua tempat lain memakai nama AUDIO_MUTE.
+                       Pakai GPIO yang bisa output (BUKAN 34, 35, 36, 39 = hanya input) dan yang
+                       tidak dipakai fungsi lain (lihat tabel pin di bagian atas file .ino).
+ b) Ganti polaritas  :
+      1 = HIGH membuat senyap (rangkaian asli: dua BC547 di keluaran L / R SI4732;
+          basis HIGH = transistor hidup = audio dihubung-singkatkan ke ground).
+      0 = LOW membuat senyap (modul penguat dengan pin MUTE / SHUTDOWN aktif-LOW; pin HIGH = penguat bekerja).
+    Contoh LOW = senyap:
+    122: #define AUDIO_MUTE_ACTIVE_HIGH  0    <-- LOW mutes (e.g. amplifier module with an active-LOW MUTE / SHUTDOWN pin)
+    Gejala salah polaritas: radio diam saja setelah menyala, atau tombol MUTE bekerja terbalik.
+ c) Baris-baris yang terkait (jangan diedit, hanya untuk dipahami):
+    119-121  comment of the two polarities (original board: 2 x BC547, base HIGH = audio shorted = muted)
+    517-518  bool audioMuteOn / audioMuteOff   start values taken from AUDIO_MUTE_ACTIVE_HIGH
+    574      bool wizMuteHigh                  same, for the mute pin test
+   3385-3386 pinMode(AUDIO_MUTE, OUTPUT) + digitalWrite(...)   muted from the very first moment of start-up
+   3416-3420 if (wizMuteDone) {...}            the result of the mute pin test OVERRIDES line 122
+   3592      si4735.setAudioMuteMcuPin(AUDIO_MUTE);            the SI4735 library drives the same pin
+   4479-4483 wizLoad(): reads NVS "wiz" / "mhi" + "mdn"       (saved result of the mute pin test)
+   5040      void wizMuteTest()                                 STEP 8/8 MUTE PIN TEST (automatic, then MANUAL)
+   5082      digitalWrite(AUDIO_MUTE, audioMuteOn ? HIGH : LOW);
+ d) PENTING - hasil "MUTE PIN TEST" MENGGANTIKAN baris 122.
+    Pada wizard langkah 8/8 radio menguji dengan telinga (diam / bunyi) dan menyimpan polaritas
+    yang benar di NVS ("wiz" / "mhi" dan "mdn"). Setelah itu baris 3416-3420 memakai hasil
+    tersimpan itu, BUKAN angka di baris 122. Jadi setelah mengubah baris 118 / 122:
+      - jalankan ulang tes: SETUP > DEFAULT > Reset to factory (menghapus semua data), atau
+        Erase All Flash saat Upload (1.2), lalu ikuti wizard sampai 8/8.
+      - Di 8/8 pilih tes otomatis, atau MANUAL: "HIGH = MUTE" / "LOW = MUTE" /
+        "TEST MUTE / UNMUTE" / "DONE", dan dengarkan hasilnya.
+    Serial monitor menulis: "Mute pin: HIGH mutes" atau "Mute pin: LOW mutes".
+ e) Nomor pin (baris 118) tidak disimpan di NVS, jadi langsung berlaku setelah Upload.
+
+
+========================================================================================
+3. PANDUAN MENU SHORTCUT (SENTUHAN PINTAS DI LAYAR)
+========================================================================================
+ Berlaku di layar utama (lapisan pertama dan ketiga), saat tidak ada menu / pop-up terbuka dan
+ screen saver tidak aktif. Pop-up umumnya ditutup dengan: tombol X, sentuh di luar panel,
+ tekan atau putar rotary, atau diam beberapa detik (15 - 30 detik).
+
+3.1 Area S-meter / spektrum (di bawah frekuensi)
+------------------------------------------------
+ - Ketuk SEPARUH KIRI  : ganti tampilan berikutnya, berurutan:
+                         S-meter -> FFT + Waterfall -> Audio spectrum -> Decoder CW/RTTY -> ...
+                         (Decoder hanya muncul di mode LSB / USB / CW.)
+ - Ketuk SEPARUH KANAN : pop-up tampilan yang sedang aktif:
+                         S-meter = pilih gaya (5 gaya)
+                         FFT + Waterfall = pilih gaya (6 gaya) + palet warna
+                         Audio spectrum  = pilih gaya (5 gaya) + palet warna
+                         Decoder         = mode CW / RTTY, tone lock, baud, shift, hapus teks
+ - Radio selalu mulai dengan S-meter.   (Kode: ViewTouch, baris 2147)
+
+3.2 Kotak jam
+-------------
+ - Ketuk 1x                 : jam saja <-> jam + tanggal.
+ - Ketuk 2x cepat (< 0,8 d) : pop-up SLEEP TIMER (15 / 30 / 45 / 60 / 90 menit atau OFF).
+ - Tahan 0,7 detik          : sinkron jam lewat NTP (perlu Wi-Fi).   (Kode: ClockTouch, baris 6932)
+
+3.3 Ikon sinyal
+---------------
+ Membuka pop-up SIGNAL dengan 3 baris:
+ - Radio  : kekuatan sinyal (RSSI / SNR).
+ - Wi-Fi  : sentuh = layar Wi-Fi (hidup / mati, pilih jaringan, sinkron jam). Ini pintasan yang
+            sama dengan SETUP > ONLINE. Saat tersambung, ikon sinyal berganti ikon Wi-Fi.
+ - Remote : sentuh = layar web Remote (status + Turn ON / OFF). Alamatnya tampil bila tersambung.
+ Tutup: X / sentuh di luar / 20 detik diam.   (Kode: SignalTouch 6966, signalPopup 12446)
+
+3.4 Ikon baterai
+----------------
+ - Ketuk 1x             : tampilan tegangan (V) <-> persen (%).
+ - Tahan 0,8 detik      : layar kalibrasi cepat offset VBAT. Cocokkan angka dengan multimeter
+                          memakai tombol -10 -1 +1 +10 (tahan = berulang) atau rotary (1 mV per klik).
+ (Kode: BatTouch, baris 6760)
+
+3.5 Kotak level (kiri dari jam) dan panel volume
+------------------------------------------------
+ - Ketuk kotak level    : VOLUME <-> BRIGHT (kecerahan). SQLCH dan sMUTE hanya dari tombolnya di
+                          lapisan ketiga.   (Kode: LevelTouch, baris 7099)
+ - Panel VOL terbuka    : ketuk sisi kiri = kurang, sisi kanan = tambah; TAHAN = berulang
+                          (baris 7443).
+
+3.6 Tombol AGC
+--------------
+ - Ketuk                : AGC hidup / mati.
+ - Tahan 0,5 detik      : pop-up AUDIO / AGC, 4 baris: AVC max gain (AM / SSB), AGC attack,
+                          AGC release, FM stereo blend. Ketuk separuh KIRI baris = nilai sebelumnya,
+                          separuh KANAN = berikutnya. Berlaku, terdengar, dan tersimpan seketika
+                          (tanpa SAVE CHANGES). Sama dengan SETUP > AUDIO.
+ (Kode: baris 7573, audioPopup 12295)
+
+3.7 Tombol STEP berubah jadi "SSB"
+----------------------------------
+ Di mode LSB / USB / CW dengan BFO MATI, tombol STEP bertulisan "SSB". Ketuk = pop-up SSB / CW:
+ SSB AFC, SSB AVC, AVC level, Sideband cutoff (Auto / On / Off). Ketuk kiri/kanan baris =
+ sebelumnya/berikutnya; langsung berlaku dan tersimpan. Bila BFO HIDUP, tombol kembali "STEP"
+ dan mengatur langkah BFO. Di AM / FM tombol STEP membuka daftar langkah biasa.
+ (Kode: baris 7646, ssbPopup 12372. Sama dengan SETUP > SSB.)
+
+3.8 Tombol iNet (pop-up 3 x 3)
+------------------------------
+ Wi-Fi | EiBi | Weather | Propag. | FT modes | Clock | DX spots | Satellite | Backup
+ - Wi-Fi     : layar Wi-Fi.
+ - EiBi      : pilih EiBi (jadwal siaran) / Band Activity / Beacon.
+ - Weather   : pilih Forecast / Sun & Greyline (tanpa internet) / Location.
+ - Propag.   : peta WSPR langsung atau kondisi band HF.
+ - FT modes  : pilih FT8 / FT4 / FT2.
+ - Clock     : jam dunia (UTC, lokal, 6 kota; sentuh = ganti kota).
+ - DX spots  : daftar DX cluster; ketuk spot = radio menyetel frekuensinya.
+ - Satellite : prakiraan lintasan satelit / ISS.
+ - Backup    : backup / restore setelan lewat halaman web (PIN dan sandi hotspot tampil di sini).
+ Kotak yang butuh internet dan bertulisan "no Wi-Fi": ketuk = ditawari mengatur Wi-Fi.
+ Tutup: X / sentuh di luar / 20 detik diam.   (Kode: baris 7668, iNetPopup 18128)
+
+3.9 Pintasan lain di layar utama
+--------------------------------
+ - Teks RDS (FM, RDS aktif)  : ketuk baris nama stasiun / RadioText = layar RDS lengkap (PTY, PI,
+                               TP/TA/MS, daftar AF yang bisa diketuk, riwayat RadioText). (baris 13086)
+ - Wajah robot (FM)          : ketuk = ganti ekspresi (baris 7478).
+ - Angka frekuensi di SSB/CW : ketuk angka = pilih langkah tala 1 kHz / 100 Hz / 10 Hz
+                               (BFO hidup: 10 Hz / 1 Hz).   (baris 7487)
+ - Pad BFO (BFO hidup, SSB)  : ketuk kiri = -, kanan = +; TAHAN = berulang.   (baris 7460)
+ - Tombol SETUP (lapisan 1)  : membuka SETUP (12 halaman), baris 7543. Tombol MUTE: senyap / bunyi.
+ - Rotary volume (bila ada)  : putar = volume; tekan = mute.
+
+3.10 Pintasan saat radio dinyalakan (boot)
+------------------------------------------
+ - TAHAN tombol rotary utama saat menyala: 1 detik = setelan DEFAULT; 3 detik = HAPUS SEMUA DATA.
+   (Tekan singkat diabaikan. Teks bantuannya tampil di layar boot, baris 3494-3500.)
+ - Sentuh layar saat boot = putar layar utama tegak <-> mendatar (beep error sebagai tanda)
+   dan lewati animasi boot. Sentuhan harus >= 60 ms (baris 3691-3698).
+ - Sentuh layar / putar rotary / tekan rotary dalam jendela 2,5 detik pertama = lewati animasi
+   0-100% (baris 3504, bootWait).
+
+3.11 Tanpa rotary volume (volRotFitted = tidak dipasang, wizard langkah 4/8)
+---------------------------------------------------------------------------
+ Rotary tala yang mengambil alih: tekan 1x = panel VOL (putar = volume, tekan lagi = tutup);
+ 2x = seek naik; 3x = seek turun; TAHAN = BFO (LSB / USB / CW). Saat BFO hidup, putar rotary
+ tala = atur BFO. STEP dan MUTE dipakai lewat tombol di layar. (Kode: baris 8964-8967.)
+
+
+========================================================================================
+4. DAFTAR NOMOR BARIS (RINGKASAN, FILE v108)
+========================================================================================
+ Setup1_Display.h
+     9-10   pilihan layar (USE_ILI9341 / USE_ST7789)
+    14-26   blok driver (otomatis); 20 = urutan warna; 21-22 = ukuran; 23 = inversi
+    30-37   pin SPI layar + touch CS            52  kecepatan SPI
+ SI4732_RADIO_V6.0_Mod_UI_Wifi.ino
+   118      pin AUDIO_MUTE            122  polaritas mute      3385-3386 / 3416-3420 / 3592  pemakaian mute
+   130-142  rotasi layar utama (SCREEN_V, SCREEN_H, calDataV / calDataH)
+   145-152  pilihan oscillator (IhaveCrystal / IhaveSI5351 / BFO_XTAL_STYLE)
+  3413-3425 boot: tft.init, wizLoad, rotasi boot (3423), data sentuh boot (3424-3425)
+  3428-3441 start SI5351      3732-3749  start SI4732 (kristal / SI5351)
+  4469-4471 screenRot()       20029-20032 screenRotate()
+  5040      wizMuteTest()     4959  setupWizard()
+  2147 ViewTouch   6760 BatTouch   6932 ClockTouch   6966 SignalTouch   7099 LevelTouch
+  7573 tombol AGC  7646 tombol STEP   7668 tombol iNet   12295 audioPopup   12372 ssbPopup
+ 12446 signalPopup 12560 sleepPopup   13086 RdsTouch   18128 iNetPopup
+ si5351wire.h
+    41      SI5351wire_XTAL_FREQ (25 MHz)       182-185  pilihan beban kristal 0 / 6 / 8 / 10 pF
+========================================================================================
